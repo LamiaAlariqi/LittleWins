@@ -161,10 +161,14 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
         padding: EdgeInsets.only(right: 20.w),
         child: Icon(Icons.delete, color: AppTheme.textColor),
       ),
-      onDismissed: (_) {
-        context.read<TaskCubit>().deleteTask(task.id);
-        context.read<HomeCubit>().loadDailySummary();
-      },
+      secondaryBackground: Container(
+        color: Colors.red,
+        alignment: Alignment.centerLeft,
+        padding: EdgeInsets.only(left: 20.w),
+        child: Icon(Icons.delete, color: AppTheme.textColor),
+      ),
+      confirmDismiss: (_) => _showDeleteConfirmDialog(context, task),
+      onDismissed: (_) => _performDelete(context, task),
       child: ListTile(
         leading: Checkbox(
           value: task.isCompleted,
@@ -187,15 +191,71 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
                 style: TextStyle(fontSize: 12.sp, color: Colors.redAccent),
               )
             : null,
-        trailing: IconButton(
-          icon: Icon(
-            Icons.edit,
-            color: isOverdue ? Colors.red : Colors.blueGrey,
-          ),
-          onPressed: () => _showEditTaskDialog(context, task),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              icon: Icon(
+                Icons.edit,
+                color: isOverdue ? Colors.red : Colors.blueGrey,
+              ),
+              tooltip: 'تعديل',
+              onPressed: () => _showEditTaskDialog(context, task),
+            ),
+            IconButton(
+              icon: const Icon(
+                Icons.delete_outline,
+                color: Colors.redAccent,
+              ),
+              tooltip: 'حذف',
+              onPressed: () => _confirmAndDeleteTask(context, task),
+            ),
+          ],
         ),
       ),
     );
+  }
+
+  Future<bool> _showDeleteConfirmDialog(BuildContext context, TaskModel task) async {
+    final isDaily = task.recurrence == 'daily';
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isDaily ? 'حذف العادة اليومية' : 'حذف المهمة'),
+        content: Text(
+          isDaily
+              ? 'هل أنت متأكد من حذف "${task.title}"؟ لن تتكرر هذه المهمة يومياً بعد الآن.'
+              : 'هل أنت متأكد من حذف "${task.title}"؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حذف', style: TextStyle(color: Colors.redAccent)),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  Future<void> _confirmAndDeleteTask(BuildContext context, TaskModel task) async {
+    final taskCubit = context.read<TaskCubit>();
+    final homeCubit = context.read<HomeCubit>();
+    final confirmed = await _showDeleteConfirmDialog(context, task);
+    if (confirmed) {
+      await taskCubit.deleteTask(task.id);
+      await homeCubit.loadDailySummary();
+    }
+  }
+
+  Future<void> _performDelete(BuildContext context, TaskModel task) async {
+    await context.read<TaskCubit>().deleteTask(task.id);
+    if (!context.mounted) return;
+    await context.read<HomeCubit>().loadDailySummary();
   }
 
   Widget _buildEmptyState() {

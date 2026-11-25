@@ -169,8 +169,31 @@ class TaskCubit extends Cubit<TaskState> {
   Future<void> deleteTask(String id) async {
     try {
       final box = Hive.box<TaskModel>(_boxName);
+      final task = box.get(id);
+
+      // If deleting a daily recurring task, stop past completed records from
+      // regenerating it while preserving historical completion counts for stats.
+      if (task != null && task.recurrence == 'daily') {
+        final relatedTasks = box.values.where((t) {
+          if (t.id == id || t.recurrence != 'daily') return false;
+          final sameParent = task.parentId.isNotEmpty &&
+              t.parentId.isNotEmpty &&
+              t.parentId == task.parentId;
+          return sameParent || t.title == task.title;
+        }).toList();
+
+        for (final related in relatedTasks) {
+          if (!related.isCompleted) {
+            await box.delete(related.id);
+          } else {
+            related.recurrence = 'none';
+            await box.put(related.id, related);
+          }
+        }
+      }
+
       await box.delete(id);
-      loadTasks();
+      await loadTasks();
     } catch (e) {
       print(e);
     }
